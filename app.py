@@ -2,138 +2,76 @@ import streamlit as st
 import pandas as pd
 import urllib.parse
 
-st.set_page_config(page_title="ROTA Generator", layout="wide")
-st.title("📊 ROTA Email Generator")
+st.title("📅 Rota Shift Email Generator")
 
-# Upload file
-uploaded_file = st.file_uploader("Upload Excel File", type=["xlsx"])
+# ---- SAMPLE DATA (replace with your real data later) ----
+data = {
+    "Name": ["swarup.kumar.macha", "tanmay.e.gupta", "vaibhavi.thrikovela"],
+    "13": ["N", "1", "2"],
+    "14": ["", "1", "2"],
+    "15": ["", "", ""],
+    "16": ["", "", ""],
+    "17": ["", "", ""],
+    "18": ["", "", ""],
+    "19": ["", "", ""],
+}
 
-if uploaded_file:
+df = pd.DataFrame(data)
 
-    xls = pd.ExcelFile(uploaded_file)
-    sheet_name = st.selectbox("Select Sheet", xls.sheet_names)
+st.subheader("Preview Table")
+st.dataframe(df)
 
-    col1, col2 = st.columns(2)
+# ---- FUNCTION TO CREATE HTML TABLE ----
+def create_html_table(df):
+    html = "<table border='1' cellpadding='5' cellspacing='0' style='border-collapse:collapse;font-family:Calibri;'>"
 
-    with col1:
-        start_day = st.number_input("Start Day", 1, 31, 19)
-    with col2:
-        end_day = st.number_input("End Day", 1, 31, 23)
+    # Header
+    html += "<tr>"
+    for col in df.columns:
+        html += f"<th style='background-color:#4CAF50;color:white;text-align:center'>{col}</th>"
+    html += "</tr>"
 
-    if st.button("Generate Email"):
+    # Rows
+    for _, row in df.iterrows():
+        html += "<tr>"
+        for val in row:
+            val = str(val).strip()
 
-        # ==============================
-        # READ + CLEAN DATA
-        # ==============================
-        df = pd.read_excel(uploaded_file, sheet_name=sheet_name, header=1)
+            if val == "1":
+                color = "#d97a2b"   # orange
+            elif val == "2":
+                color = "#8c4b1f"   # dark orange
+            elif val.upper() == "N":
+                color = "#00bcd4"   # blue
+            else:
+                color = "#ffffff"   # white
 
-        df = df[df["Name"].notna()]
-        df = df[df["Name"] != "D&T"]
+            html += f"<td style='background-color:{color};text-align:center'>{val}</td>"
 
-        valid_cols = [col for col in df.columns if col == "Name" or str(col).isdigit()]
-        df = df[valid_cols]
+        html += "</tr>"
 
-        week_dates = list(range(start_day, end_day + 1))
-        cols = ["Name"] + [col for col in df.columns if str(col) in map(str, week_dates)]
+    html += "</table>"
+    return html
 
-        week_df = df[cols]
-        week_df = week_df.dropna(how='all', subset=cols[1:])
-        week_df = week_df.fillna("")
-        week_df.columns = ["Name"] + [str(d) for d in week_dates]
-        week_df = week_df.astype(str).reset_index(drop=True)
 
-        # ==============================
-        # PREVIEW
-        # ==============================
-        st.subheader("Preview")
-        st.dataframe(week_df)
+# ---- BUTTON TO OPEN OUTLOOK ----
+if st.button("📧 Send Email via Outlook"):
+    html_table = create_html_table(df)
 
-        # ==============================
-        # CREATE CLEAN HTML TABLE (WORKS IN OUTLOOK)
-        # ==============================
-        table_html = "<table border='1' cellspacing='0' cellpadding='6'>"
+    subject = "Rota Shift Schedule"
+    body = f"""
+    <html>
+    <body>
+    <p>Hi Team,</p>
+    <p>Please find the rota schedule below:</p>
+    {html_table}
+    <br>
+    <p>Regards,<br>Swarup</p>
+    </body>
+    </html>
+    """
 
-        # Header
-        table_html += "<tr>"
-        for col in week_df.columns:
-            table_html += f"<th>{col}</th>"
-        table_html += "</tr>"
+    # Encode for mailto
+    mailto_link = f"mailto:?subject={urllib.parse.quote(subject)}&body={urllib.parse.quote(body)}"
 
-        # Rows
-        for _, row in week_df.iterrows():
-            table_html += "<tr>"
-            for val in row:
-                table_html += f"<td>{val}</td>"
-            table_html += "</tr>"
-
-        table_html += "</table>"
-
-        # ==============================
-        # EMAIL BODY
-        # ==============================
-        email_body = f"""
-Hi All,<br><br>
-
-Please find below your shifts for upcoming week.<br><br>
-
-Note: You all will be doing complete 9 hours shifts.<br><br>
-
-Please ensure to come in shifts on time and follow escalation matrix.<br><br>
-
-The shift timings are as follows:<br><br>
-
-1st Shift: 5:30 am to 2:30 pm (IST)<br>
-2nd Shift: 1:30 pm to 10:30 pm (IST)<br>
-Night Shift: 9:30 pm to 6:30 am (IST)<br><br>
-
-{table_html}
-
-<br><br>
-Thanks & Regards,<br>
-Your Name
-"""
-
-        # ==============================
-        # EXTRACT EMAIL IDS
-        # ==============================
-        names = week_df["Name"].dropna().unique()
-        email_list = [name.strip() + "@gmail.com" for name in names]
-
-        # Outlook uses ; separator
-        to_emails = ";".join(email_list)
-
-        # ==============================
-        # SUBJECT
-        # ==============================
-        subject = f"24x7 Monitoring Shifts - {start_day} to {end_day} {sheet_name} 2026"
-
-        # ==============================
-        # ENCODE FOR MAILTO
-        # ==============================
-        encoded_subject = urllib.parse.quote(subject)
-        encoded_body = urllib.parse.quote(email_body)
-        encoded_to = urllib.parse.quote(to_emails)
-
-        mailto_link = (
-            f"mailto:{encoded_to}"
-            f"?subject={encoded_subject}"
-            f"&body={encoded_body}"
-        )
-
-        # ==============================
-        # OPEN OUTLOOK BUTTON
-        # ==============================
-        st.markdown(
-            f'<a href="{mailto_link}">'
-            f'<button style="padding:10px 20px;font-size:16px;">📧 Open Outlook</button>'
-            f'</a>',
-            unsafe_allow_html=True
-        )
-
-        # ==============================
-        # OPTIONAL VIEW
-        # ==============================
-        if st.checkbox("Show Email Body"):
-            st.text_area("Email Content", email_body, height=300)
-
-        st.success("✅ Email Draft Ready! Click button to open Outlook.")
+    st.markdown(f"[👉 Click here to open Outlook]( {mailto_link} )")
